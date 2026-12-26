@@ -66,6 +66,7 @@ nav [data-t=diary]::before{content:"\1F37D"}nav [data-t=workout]::before{content
 .pic{width:56px;height:56px;border-radius:50%;object-fit:cover;background:#fff;flex:none}
 .picks button{display:flex;align-items:center;gap:8px}.picks .pic{width:48px;height:48px}
 dialog{border:0;border-radius:20px;padding:12px;background:#1c1c1e;color:var(--ink);width:min(92vw,480px)}dialog img{width:100%;border-radius:12px;background:#fff}
+#float{position:fixed;right:16px;bottom:calc(100px + env(safe-area-inset-bottom,0px));background:var(--hi);color:#fff;border-radius:20px;padding:10px 18px;font-weight:600;z-index:6}
 </style></head><body><main>
 <h1>Macro Coach</h1><p class="mut" id="status">Loading your log…</p>
 <div id="app" hidden>
@@ -76,7 +77,7 @@ dialog{border:0;border-radius:20px;padding:12px;background:#1c1c1e;color:var(--i
 <section data-tab="diary"><h2>Calories, last 7 days</h2><div id="week"></div></section>
 <section data-tab="diary progress"><h2>Macro split, last 7 days</h2><div id="split"></div></section>
 <section data-tab="diary"><h2>Water</h2><p id="watertext"></p><div class="tank"><i id="tank"></i></div><div class="timer"><button data-ml="250">+250 ml</button><button data-ml="500">+500 ml</button><button data-ml="-250">Undo 250 ml</button></div></section>
-<section data-tab="diary"><h2>Food</h2><form id="food">
+<section data-tab="diary"><h2>Food</h2><button id="copy" type="button" style="margin-bottom:10px">Copy previous day’s meals</button><p class="mut" id="copymsg"></p><form id="food">
 <select class="wide" name="m" aria-label="Meal"><option>Breakfast</option><option>Lunch</option><option>Dinner</option><option>Snacks</option></select>
 <label class="wide">Scan a nutrition label (take a photo)<input id="label" type="file" accept="image/*" capture="environment"></label><p class="wide mut" id="labelmsg"></p>
 <select class="wide" id="common" aria-label="Common foods"><option value="">Pick a common food…</option></select>
@@ -92,18 +93,20 @@ dialog{border:0;border-radius:20px;padding:12px;background:#1c1c1e;color:var(--i
 <label class="wide">Servings (macros above are per serving)<input name="q" type="number" min="0.1" step="any" value="1" required></label><button class="wide">Add food</button></form><ul id="foods"></ul></section>
 <section data-tab="progress"><h2>Weight</h2><form id="weigh"><input name="w" type="number" min="1" step="0.1" required aria-label="Body weight" placeholder="Morning weight"><button>Save weight</button></form><p class="mut" id="trend"></p><div id="chart"></div></section>
 <section data-tab="workout"><h2>Volume, last 7 days</h2><div id="vol"></div><h3>Completed sets</h3><div id="cnt"></div></section>
-<section data-tab="workout"><h2>Rest timer</h2><div class="timer"><button data-s="60">1:00</button><button data-s="90">1:30</button><button data-s="180">3:00</button><b class="big" id="clock">0:00</b></div></section>
+<section data-tab="workout"><h2>Exercise progress</h2><select id="exsel" aria-label="Exercise"></select><div id="exchart"></div></section>
+<section data-tab="workout"><h2>Rest timer</h2><p class="mut">Starts by itself when you tick a set.</p><div class="timer"><button data-s="60">1:00</button><button data-s="90">1:30</button><button data-s="180">3:00</button><b class="big" id="clock">0:00</b></div></section>
 <section data-tab="workout"><h2>Routines</h2><form id="newrt"><input name="n" placeholder="Routine name" aria-label="Routine name" required><button>Save this day</button></form><div id="routines"></div></section>
 <section data-tab="workout"><h2>Workout</h2><input id="find" type="search" placeholder="Search exercises" aria-label="Search exercises" style="margin-bottom:8px"><div class="chips" id="groups"></div><div class="picks" id="picks"></div><p class="mut">Or type your own:</p><form id="lift">
 <input class="wide" name="n" placeholder="Exercise, e.g. Bench press" aria-label="Exercise" required>
 <button class="wide">Add exercise</button></form><p class="mut">Tap ✓ when a set is done. If every rep felt solid, add weight or a rep next time.</p><div id="lifts"></div></section>
+<section data-tab="goal"><h2>Backup</h2><p class="mut">Save a backup file now and then, so you don’t lose your history.</p><button id="backup" type="button">Download backup</button><label>Restore from a backup (replaces what is here)<input id="restore" type="file" accept=".json,application/json"></label><p class="mut" id="bmsg"></p></section>
 <section data-tab="goal"><details id="setup" open><summary>Goal and settings</summary><form id="set" style="margin-top:12px">
 <label>Goal<select name="goal"><option value="bulk">Bulk</option><option value="cut">Cut</option><option value="keep">Maintain</option></select></label>
 <label>Units<select name="unit"><option>lb</option><option>kg</option></select></label>
 <label>Current weight<input name="bw" type="number" min="1" step="0.1" required></label>
 <label>Daily calories (blank = estimate)<input name="cal" type="number" min="1500" max="6000"></label>
 <button class="wide">Save goal</button></form></details></section>
-<nav></nav></div></main>
+<div id="float" hidden></div><nav></nav></div></main>
 <script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
 <script>
@@ -144,7 +147,7 @@ function render(){const P=prof();
   const k=sum('k');$('left').textContent=Math.abs(P.cal-k)+(k>P.cal?' cal over':' cal left');
   $('target').textContent=`${k} eaten of ${P.cal}. Fibre ${+d.foods.reduce((a,x)=>a+(x.fib||0),0).toFixed(1)} g`;
   $('bars').innerHTML='<div class="rings">'+[['Calories','hi',k,P.cal],['Protein','p',sum('p'),pro],['Carbs','c',sum('c'),carb],['Fat','f',sum('f'),fat]].map(([n,c,v,g])=>`<div><div class="ring" style="--col:var(--${c});--pct:${Math.min(100,v/g*100||0)}%"><b>${v}</b></div>${n}<br><span class="mut">of ${g}${c=='hi'?'':' g'}</span></div>`).join('')+'</div>'}
- foods(d);lifts(d);charts();routines();extras();water();
+ foods(d);lifts(d);charts();routines();extras();water();progress();
  const u=P?P.unit:'',a=avg(0,6);
  $('trend').textContent=(d.w?`Logged: ${d.w} ${u}. `:'')+(a.n?`7-day average: ${a.a.toFixed(1)} ${u}.`:'');
  const ks=days().filter(k=>data[k].w);
@@ -170,7 +173,7 @@ function lifts(d){const ex=d.lifts.map(x=>({n:x.n,sets:setsOf(x)}));
  $('lifts').querySelectorAll('.pic').forEach(el=>el.onclick=()=>demo(el.dataset.id,el.parentNode.textContent));
  $('lifts').querySelectorAll('input').forEach(el=>el.onchange=()=>{const{i,j,f}=el.dataset;ex[i].sets[j][f]=el.value===''?'':+el.value;put({lifts:ex},true)});
  $('lifts').querySelectorAll('button').forEach(b=>b.onclick=()=>{const{i,j,a}=b.dataset,S=ex[i].sets;
-  if(a=='del')ex.splice(i,1);else if(a=='add')S.push({...S[S.length-1],type:'',done:false});else if(a=='type')S[j].type={'':'W',W:'F',F:''}[S[j].type||''];else S[j].done=!S[j].done;put({lifts:ex})})}
+  if(a=='del')ex.splice(i,1);else if(a=='add')S.push({...S[S.length-1],type:'',done:false});else if(a=='type')S[j].type={'':'W',W:'F',F:''}[S[j].type||''];else if(S[j].done=!S[j].done)autoRest();put({lifts:ex})})}
 function graph(id,vals,color,goal){const top=Math.max(...vals,goal||0)*1.15||1,y=v=>110-v/top*95;
  $(id).innerHTML=`<svg viewBox="0 0 300 130" role="img" aria-label="${vals.join(', ')}">`+vals.map((v,i)=>{const x=8+i*42,d=new Date();d.setDate(d.getDate()-6+i);
   return `<rect x="${x}" y="15" width="32" height="95" rx="6" fill="var(--line)" opacity=".4"/><rect x="${x}" y="${y(v)}" width="32" height="${110-y(v)}" rx="6" fill="var(--${color})"/><g fill="var(--mut)" font-size="10" text-anchor="middle"><text x="${x+16}" y="124">${'SMTWTFS'[d.getDay()]}</text><text x="${x+16}" y="${y(v)-3}">${v?Math.round(v):''}</text></g>`}).join('')+(goal?`<line x1="0" x2="300" y1="${y(goal)}" y2="${y(goal)}" stroke="var(--ink)" stroke-dasharray="4 4"/>`:'')+'</svg>'}
@@ -237,6 +240,21 @@ $('label').onchange=async e=>{const file=e.target.files[0],msg=$('labelmsg'),F=$
  catch(err){msg.textContent='Could not read the label. Check your connection and try a sharper photo.'}};
 function demo(id,n){const d=document.createElement('dialog');d.innerHTML='<h3></h3><img alt="Exercise demonstration"><button>Close</button>';d.querySelector('h3').textContent=n;const img=d.querySelector('img');let f=0;const show=()=>img.src=PB+id+'/'+(f^=1)+'.jpg';show();const t=setInterval(show,900);
  d.querySelector('button').onclick=()=>d.close();d.onclose=()=>{clearInterval(t);d.remove()};document.body.append(d);d.showModal()}
+function autoRest(){let s='90';try{s=localStorage.getItem('rest')||s}catch(e){}document.querySelector('[data-s="'+s+'"]').click()}
+document.querySelectorAll('[data-s]').forEach(b=>b.addEventListener('click',()=>{try{localStorage.setItem('rest',b.dataset.s)}catch(e){}}));
+let hide;new MutationObserver(()=>{const t=$('clock').textContent;clearTimeout(hide);$('float').hidden=false;$('float').textContent='Rest '+t;if(t=='Go!')hide=setTimeout(()=>$('float').hidden=true,4000)}).observe($('clock'),{childList:true});
+const prevFood=()=>days().filter(k=>k<'d-'+$('date').value&&data[k].foods.length).pop();
+$('copy').onclick=()=>{const k=prevFood();if(!k){$('copymsg').textContent='No earlier meals to copy yet.';return}put({foods:[...day().foods,...data[k].foods.map(f=>({...f}))]});$('copymsg').textContent='Copied meals from '+k.slice(2)+'.'};
+function progress(){const names=[...new Set(days().flatMap(k=>data[k].lifts.map(x=>x.n)))],S=$('exsel'),cur=S.value;S.innerHTML='';names.forEach(n=>S.add(new Option(n,n)));if(names.includes(cur))S.value=cur;draw()}
+function draw(){const n=$('exsel').value,pts=[];days().forEach(k=>{const v=data[k].lifts.filter(x=>x.n==n).flatMap(setsOf).filter(t=>t.done&&t.type!='W'&&t.r>0&&t.w>0).map(t=>t.w*(1+t.r/30));if(v.length)pts.push([k.slice(7),Math.max(...v)])});
+ if(pts.length<2){$('exchart').innerHTML='<p class="mut">Tick weighted sets of an exercise on 2 different days to see its trend.</p>';return}
+ const v=pts.map(p=>p[1]),lo=Math.min(...v),hi=Math.max(...v),x=i=>10+i*280/(v.length-1),y=a=>100-(a-lo)/(hi-lo||1)*80;
+ $('exchart').innerHTML=`<svg viewBox="0 0 300 125" role="img" aria-label="Estimated one rep max over time"><polyline fill="none" stroke="#2ed3a0" stroke-width="3" points="${v.map((a,i)=>x(i)+','+y(a)).join(' ')}"/>${v.map((a,i)=>`<circle cx="${x(i)}" cy="${y(a)}" r="3" fill="#2ed3a0"/>`).join('')}<g font-size="10" fill="var(--mut)"><text x="10" y="120">${pts[0][0]}</text><text x="290" y="120" text-anchor="end">${pts[pts.length-1][0]}</text></g></svg><p class="mut">Estimated 1-rep max: ${v[0].toFixed(1)} → ${v[v.length-1].toFixed(1)}</p>`}
+$('exsel').onchange=draw;
+$('backup').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));a.download='macro-coach-backup-'+iso(new Date())+'.json';document.body.append(a);a.click();a.remove();$('bmsg').textContent='Backup saved to your downloads.'};
+$('restore').onchange=e=>{const file=e.target.files[0];if(!file)return;const rd=new FileReader();rd.onload=()=>{try{const j=JSON.parse(rd.result),ks=Object.keys(j);
+ if(!ks.some(k=>k=='profile'||k.startsWith('d-'))||ks.some(k=>k.startsWith('d-')&&!(Array.isArray(j[k].foods)&&Array.isArray(j[k].lifts))))throw 0;
+ localStorage.setItem('macrocoach',JSON.stringify(j));data=j;render();$('bmsg').textContent='Backup restored.'}catch(err){$('bmsg').textContent='That file is not a Macro Coach backup.'}};rd.readAsText(file);e.target.value=''};
 function tab(t){document.querySelectorAll('[data-tab]').forEach(e=>e.hidden=!e.dataset.tab.includes(t));
  document.querySelectorAll('nav button').forEach(b=>b.className=b.dataset.t==t?'on':'');scrollTo(0,0)}
 [['diary','Diary'],['workout','Workout'],['progress','Coach'],['goal','Goal']].forEach(([t,n])=>{const b=document.createElement('button');b.textContent=n;b.dataset.t=t;b.onclick=()=>tab(t);document.querySelector('nav').append(b)});
